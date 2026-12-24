@@ -1,0 +1,79 @@
+\section{Problem Formulation and Photonic Device Abstraction}
+\label{sec:problem}
+
+Co-designing an electronic-photonic accelerator for real-time safety verification requires three concrete foundations. This section formulates the time-varying Hamilton-Jacobi-Isaacs (HJI) reachability PDE under bounded velocity uncertainty (Sec.~\ref{sec:prob_hji}), specifies the real-time update and certification problem together with its certified acceleration metric and core bottlenecks (Sec.~\ref{sec:prob_metric}), and establishes the general microring resonator (MRR) photonic device model and hardware constraints that govern our algorithm and architecture designs in Secs.~\ref{sec:algorithm} and~\ref{sec:architecture} (Sec.~\ref{sec:prob_hw}).
+
+\subsection{Interval-robust parametric Hamilton-Jacobi-Isaacs reachability}
+\label{sec:prob_hji}
+
+Evaluating reachability at a single frozen parameter vector fails as soon as vehicle velocities drift during a solver update. Conversely, treating velocity variations as unbounded adversarial disturbances shrinks the usable safe region to empty. To resolve this tension, we formulate an interval-robust parametric HJI variational inequality~\cite{mitchell2005hji,bansal2021deepreach} over the remaining time horizon $t \in [0, T]$ (with normalized horizon $T = 1$) and the $D$-dimensional joint system state $x \in \mathcal{X} \subset \mathbb{R}^{D}$. The system dynamics and target collision set are governed by the PDE parameter vector $p = (v, \omega_{\max}, R_c, \Delta v)$, where $v$ is the nominal vehicle speed, $\omega_{\max}$ is the maximum turn rate, $R_c$ is the collision radius, and $\Delta v \ge 0$ is the half-width of the velocity uncertainty interval $[v - \Delta v, v + \Delta v]$. The HJI value function $V(t, x; p)$ satisfies the variational inequality
+\begin{equation}
+\label{eq:hjivi}
+r(t, x; p, V) = \max\!\Big(\partial_t V - H(x, \nabla_x V; p),\; V - l(x; p)\Big) = 0,
+\end{equation}
+with terminal condition $V(0, x; p) = l(x; p)$, where $r(t, x; p, V)$ is the PDE residual, $\partial_t V$ and $\nabla_x V$ are the time and spatial derivatives of $V$, $l(x; p)$ is the signed collision-distance function ($l(x; p) \le 0$ denotes collision), and $H(x, \nabla_x V; p)$ is the Hamiltonian encoding optimal evasive control against worst-case disturbances. States satisfying $V(T, x; p) \le 0$ form the backward reachable tube (BRT) of unsafe states, whereas states with $V(T, x; p) > 0$ are nominally safe.
+
+We consider two standard multi-agent benchmarks from neural reachability~\cite{bansal2021deepreach}, extended to continuously varying parameters and interval velocity uncertainty. The first benchmark is the three-dimensional relative two-vehicle pursuit-evasion problem (Air3D, state dimension $D = 3$), with relative planar position $(x_1, x_2)$ and relative heading $\theta$ forming the state $x = (x_1, x_2, \theta)$, collision-distance function $l(x; p) = \|(x_1, x_2)\|_2 - R_c$, and pursuer speed varying adversarially within $[v - \Delta v, v + \Delta v]$. Its Hamiltonian is
+\begin{align}
+\label{eq:ham_air3d}
+H_{\mathrm{Air3D}}(x, \nabla_x V; p) &= \omega_{\max}\!\left|\partial_{x_1}V\, x_2 - \partial_{x_2}V\, x_1 - \partial_\theta V\right| - \omega_{\max}|\partial_\theta V| \nonumber\\
+&\quad + v\big((\cos\theta - 1)\partial_{x_1}V + \sin\theta\,\partial_{x_2}V\big) \nonumber\\
+&\quad - \Delta v\left|\cos\theta\,\partial_{x_1}V + \sin\theta\,\partial_{x_2}V\right|.
+\end{align}
+The second benchmark is $N$-vehicle cooperative collision avoidance (state dimension $D = 3N$, for $N = 2$ to $5$ vehicles), where $(x_i, y_i)$ and $\theta_i$ denote the planar position and heading of vehicle $i$, giving the joint state $x = (x_1, y_1, \dots, x_N, y_N, \theta_1, \dots, \theta_N)$ and pairwise collision-distance function $l(x; p) = \min_{i < j}\|(x_i, y_i) - (x_j, y_j)\|_2 - R_c$. Each vehicle applies steering control $|u_i| \le \omega_{\max}$ while its speed varies adversarially within $[v - \Delta v, v + \Delta v]$, yielding the Hamiltonian
+\begin{equation}
+\label{eq:ham_mv}
+H_N(x, \nabla_x V; p) = \sum_{i=1}^{N}\Big(v\, c_i - \Delta v\, |c_i| + \omega_{\max}|\partial_{\theta_i}V|\Big),
+\end{equation}
+where $c_i = \cos\theta_i\,\partial_{x_i}V + \sin\theta_i\,\partial_{y_i}V$ is the directional value derivative along vehicle $i$'s heading. Following DeepReach~\cite{bansal2021deepreach}, we parameterize the value function using an exact terminal-condition ansatz:
+\begin{equation}
+\label{eq:exact_ansatz}
+V(t, x; p) = l(x; p) + \alpha_V\, t\, f_\Theta(t, x, \hat{p}),
+\end{equation}
+where $f_\Theta$ is a sinusoidal multilayer perceptron (SIREN) with $L_{\mathrm{hid}}$ hidden layers of width $d_h$, frequency factor $\omega_0$, and network weights $\Theta$, $\hat{p}$ is the normalized parameter input, and $\alpha_V$ is a fixed scaling constant so that the terminal condition $V(0, x; p) = l(x; p)$ holds identically.
+
+Because any neural PDE approximation carries nonzero error, deploying the value-derived optimal steering law $u_i^*(x, t) = \omega_{\max}\operatorname{sign}(\partial_{\theta_i}V)$ (and the analogous relative steering law in Air3D) directly on the nominal safe set $\{V > 0\}$ can admit collisions. We therefore certify a conservative superlevel set $\{x : V(T, x; p) > \delta^*\}$ online via closed-loop rollouts, where $\delta^*$ is an online-calibrated safety margin. Specifically, we simulate $M$ uniformly sampled initial states over $K_{\mathrm{step}}$ discrete rollout steps of size $\Delta t = T / K_{\mathrm{step}}$ from $t = T$ to $0$, and set the safety margin $\delta^*$ to the maximum initial value among states that collide under a closed-loop adversary suite $\mathcal{A}$. To prevent an inaccurate value function from passing certification against its own weak adversary, the adversary suite $\mathcal{A}$ combines the value-derived worst-case disturbance with an independent model-predictive greedy falsifier (\texttt{learned+greedy}). Evaluating the certified set $\{V > \delta^*\}$ on an independent validation set yields a one-sided Clopper-Pearson upper bound $\varepsilon_{\mathrm{CP}}$ on the collision probability at confidence level $1 - \beta$ (in our experiments, $M = 20{,}000$ states, $K_{\mathrm{step}} = 100$ steps, and $1 - \beta = 0.999$). On Air3D, where exact level-set ground truth is computable on a grid, we additionally evaluate BRT intersection-over-union (IoU), missed-unsafe rate, and true unsafe fraction within the certified set $\{V > \delta^*\}$.
+
+\subsection{Real-time problem formulation and certified acceleration metric}
+\label{sec:prob_metric}
+
+Equations~\eqref{eq:hjivi}--\eqref{eq:exact_ansatz} define reachability for a fixed PDE parameter vector $p = (v, \omega_{\max}, R_c, \Delta v)$. In physical multi-agent deployments, however, these observables vary continuously as vehicles accelerate or decelerate (changing nominal speed $v$), adjust maneuverability limits (changing maximum turn rate $\omega_{\max}$), and encounter changing obstacle clearances (changing collision radius $R_c$). Every parameter shift alters the Hamiltonian and boundary function, so the value function $V(t, x; p)$ must be updated continuously to remain valid. Equally important, an updated neural solution cannot be deployed blindly: the system must also verify solution reliability online and recompute the certified safe set $\{V > \delta^*\}$ before actual vehicle speeds drift outside the certified velocity uncertainty interval $[v - \Delta v, v + \Delta v]$.
+
+This coupled update-and-verification loop exposes a direct trade-off between accuracy and latency. A fast solver with poor parameter adaptation yields a small usable velocity-perturbation margin because online certification must raise the safety margin $\delta^*$ to compensate for approximation error, shrinking the certified safe region under even modest speed changes. Conversely, an accurate solver with high runtime cannot finish updating and certifying before vehicle speeds leave the certified interval. To evaluate both properties on one physical scale, let $\Delta v^*(N)$ denote the certified velocity-perturbation margin, defined as the largest velocity uncertainty half-width for which the certified safe volume $|\{V > \delta^*\}|$ retains at least $90\%$ of its zero-perturbation volume while staying above a $25\%$ minimum usable volume threshold. Let $T_{\mathrm{event}}(N)$ denote the wall-clock latency of one complete runtime event, including parameter update, online confidence checking, and $M K_{\mathrm{step}} = 2 \times 10^6$ rollout evaluations of $(V, \nabla_x V)$ for safety certification (plus on-chip refinement when confidence is low). Keeping velocity drift within $[v - \Delta v^*(N), v + \Delta v^*(N)]$ between consecutive updates gives the maximum supported physical acceleration
+\begin{equation}
+\label{eq:amax}
+a_{\max}(N) = \frac{\Delta v^*(N)\,(L_0 / t_0)}{T_{\mathrm{event}}(N)},
+\end{equation}
+where the physical length scale $L_0 = 10\,\mathrm{m}$ and time scale $t_0 = 1\,\mathrm{s}$ map normalized dynamics to road-vehicle and aerial scales. Meeting real-world maneuvering envelopes ($3$ to $10\,\mathrm{m\,s^{-2}}$ for road vehicles and $10$ to $30\,\mathrm{m\,s^{-2}}$ for agile drones) for $N = 2$ to $4$ vehicles requires both preserving a wide velocity-perturbation margin $\Delta v^*(N)$ across parameter shifts and compressing the per-event latency $T_{\mathrm{event}}(N)$ from seconds to tens of milliseconds within a $60\,\mathrm{W}$ edge power budget.
+
+Maximizing the certified acceleration $a_{\max}(N)$ in Eq.~\eqref{eq:amax} confronts two coupled challenges that existing algorithms and electronic hardware fail to solve together. First, on the algorithm side, existing neural PDE solvers cannot rapidly update the value function $V(t, x; p)$ across shifting parameters $(v, \omega_{\max}, R_c)$ without sacrificing accuracy: fixed-parameter models degrade outside their training domain, whereas iterative retraining or per-event optimization requires hundreds to thousands of gradient steps and violates real-time latency budgets. The solver therefore needs a fast adaptation prior that remains accurate across broad parameter variations with negligible runtime optimization, paired with on-demand refinement for severe shifts (addressed in Sec.~\ref{sec:algorithm}). Second, on the hardware side, even an instantaneous parameter update must be followed by massive forward and spatial-gradient evaluations within the same tens-of-milliseconds update interval to assess PDE-residual confidence and execute $2 \times 10^6$ rollout queries for online safety certification. Existing edge electronic processors cannot sustain this evaluation throughput within a $60\,\mathrm{W}$ envelope, motivating an electro-optic photonic accelerator co-designed around the exact evaluation workload (modeled in Sec.~\ref{sec:prob_hw} and designed in Sec.~\ref{sec:architecture}).
+
+\subsection{General MRR photonic device model and hardware constraints}
+\label{sec:prob_hw}
+
+Meeting the high-throughput evaluation requirement of Sec.~\ref{sec:prob_metric} on an integrated photonic chip requires grounding algorithm design in a general physical model of the underlying optical hardware. We consider broadcast-and-weight microring resonator (MRR) weight banks~\cite{tait2016mrr}, where wavelength-division-multiplexed optical inputs pass through an array of add-drop MRRs and terminate at balanced photodetectors. Each ring encodes a signed weight via its detuning phase $\phi$ relative to the resonator linewidth parameter $\kappa_r$:
+\begin{equation}
+\label{eq:mrr_transfer}
+w(\phi) = \frac{2}{1 + (\phi / \kappa_r)^2} - 1 \in (-1, 1].
+\end{equation}
+A weight bank realizes signed matrix-vector multiplication $y_{\mathrm{out}} = W a_{\mathrm{in}}$ on an optical input vector $a_{\mathrm{in}}$ by mapping the weight matrix $W$ to normalized ring weights $w_n = W / g \in [-w_{\mathrm{FS}}, w_{\mathrm{FS}}]$ (where $w_{\mathrm{FS}} < 1$ is the maximum reachable normalized weight) and restoring the scale with a per-bank transimpedance amplifier (TIA) gain $g = \max|W| / w_{\mathrm{FS}}$.
+
+Two classes of physical impairments govern the computational accuracy of an MRR weight bank. First, static device imperfections (modeled by applying standard photonic phase-shifter impairments~\cite{gu2021l2ight} to each ring's tuning phase) distort the realized detuning phase $\tilde{\phi}_i$ of ring $i$ from its $q$-bit quantized control code $\phi_{\mathrm{code},i} = \mathcal{Q}(\phi_i)$. Specifically, multiplicative phase-shifter variation $\Delta\gamma_i \sim \mathcal{N}(0, \sigma_\gamma^2)$ first perturbs each ring's nominal phase to $\hat{\phi}_i = (1 + \Delta\gamma_i)\,\phi_{\mathrm{code},i}$, after which adjacent-ring thermal crosstalk (coupling coefficient $\chi$) and residual identity-calibration offset $\epsilon_{\mathrm{cal},i}$ yield the realized phase
+\begin{equation}
+\label{eq:mrr_nonideal}
+\tilde{\phi}_i = \hat{\phi}_i + \chi\,(\hat{\phi}_{i-1} + \hat{\phi}_{i+1}) + \epsilon_{\mathrm{cal},i}.
+\end{equation}
+Second, every optical matrix-vector product terminates in photodetector, TIA, and analog-to-digital converter (ADC) readout, which injects dynamic opto-electronic (O/E) readout noise combining shot, thermal, relative-intensity, and quantization contributions. At each photonic O/E readout stage, the ideal output vector $y_{\mathrm{out}}$ experiences independent zero-mean Gaussian noise $\epsilon_{\mathrm{OE}}$ scaled to that stage's calibrated full-scale output magnitude $\mathrm{FS}$:
+\begin{equation}
+\label{eq:oe_noise}
+\tilde{y}_{\mathrm{out}} = y_{\mathrm{out}} + \epsilon_{\mathrm{OE}}, \qquad \epsilon_{\mathrm{OE}} \sim \mathcal{N}\!\big(0,\; (\sigma_{\mathrm{FS}}\,\mathrm{FS})^2 I\big),
+\end{equation}
+where $\sigma_{\mathrm{FS}}$ is the relative full-scale readout noise standard deviation.
+
+This general MRR device model imposes three physical constraints that directly shape our algorithm design in Sec.~\ref{sec:algorithm}:
+\begin{enumerate}
+\item \textit{Limited runtime tunability and static imperfections.} Reprogramming dense weight matrices across large ring arrays on every parameter shift violates edge latency and power budgets, while static rings remain subject to the Lorentzian response and static phase imperfections in Eqs.~\eqref{eq:mrr_transfer}--\eqref{eq:mrr_nonideal}. Practical runtime adaptation must therefore modify only a compact subset of fast-tunable photonic gains while keeping the bulk static matrices fixed.
+\item \textit{Optically unidirectional propagation and boundary-only observability.} Unlike coherent reciprocal interferometer meshes~\cite{pai2023insitu}, broadcast-and-weight MRR banks propagate light strictly forward from modulators to balanced photodetectors and expose outputs only at the O/E boundary. Algorithms cannot rely on backward optical propagation or internal per-device field monitoring to obtain gradients.
+\item \textit{Finite analog precision and O/E readout noise.} Every photonic matrix-vector stage operates under finite-bit control resolution (Eq.~\eqref{eq:mrr_nonideal}) and terminates in noisy O/E conversion (Eq.~\eqref{eq:oe_noise}). Because HJI residual evaluation, safety certification, and on-chip refinement all depend on differential quantities $(\partial_t V, \nabla_x V)$ and parameter gradients, the differentiation and optimization algorithms executed on chip must remain accurate under cumulative readout noise and quantized gain updates.
+\end{enumerate}
+Together, the real-time update and evaluation bottlenecks of Sec.~\ref{sec:prob_metric} and these three MRR device constraints establish the exact design targets addressed by our co-designed algorithm (Sec.~\ref{sec:algorithm}) and hardware architecture (Sec.~\ref{sec:architecture}).

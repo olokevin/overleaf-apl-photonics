@@ -1,0 +1,45 @@
+\documentclass[aip,app,amsmath,amssymb,reprint]{revtex4-2}
+
+\usepackage{graphicx}
+\usepackage{dcolumn}
+\usepackage{bm}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{mathptmx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+
+\begin{document}
+
+\title{Real-Time Certified Multi-Agent Reachability on a 60\,W Electronic-Photonic Co-Processor via Subspace Reconfiguration and Transposed-Tile Differentiation}
+
+% TODO: Populate final author list and affiliations before submission.
+\author{Author List}
+\affiliation{Department of Electrical and Computer Engineering, University of California, Santa Barbara, Santa Barbara, CA 93106, USA}
+
+\date{\today}
+
+\begin{abstract}
+Real-time partial differential equation (PDE) solvers on edge platforms enable physical intelligence, digital twins, and safe autonomous control. In multi-agent navigation, Hamilton-Jacobi-Isaacs (HJI) reachability certifies collision avoidance, but continuous variations in agent speeds, turn rates, and safety radii constantly alter the governing PDE. Maintaining safety requires updating the high-dimensional value function and certifying a safe operating set at tens of hertz. Grid-based solvers fail beyond low dimensions and near-constant speeds, whereas neural PDE solvers on edge GPUs cannot execute millions of online gradient evaluations in real time. Electro-optic microring resonator (MRR) photonic accelerators provide high throughput, compact footprints, and nanosecond tuning, yet real-time HJI solving demands rapid parameter adaptation and noise-resilient differentiation over unidirectional hardware. We present an electronic-photonic co-design that combines a block-spectral parameterized physics-informed neural network with PTC-32, a reticle-feasible electro-optic MRR tensor processor. Offline meta-fitting yields a zero-step prior that updates only block singular values, while pre-stored transposed weight tiles reuse the unidirectional MRR banks for dimension-independent safety certification and on-demand in-situ refinement. In noise-consistent pre-silicon modeling (60\,W, 71.0\,mm$^2$), PTC-32 executes trusted updates in 66.1\,$\mu$s, nine-dimensional certification in 26.4\,ms (1.58\,J), and on-chip refinement in 508\,ms (30.5\,J). For two to four vehicles, PTC-32 sustains certified accelerations of 151.8, 44.2, and 8.4\,m\,s$^{-2}$. It achieves 47 to 67$\times$ higher certified acceleration (61$\times$ lower latency and energy) than a 60\,W edge GPU, and refines 15.8$\times$ faster at 40$\times$ lower energy than a compiled 350\,W GPU.
+\end{abstract}
+
+\maketitle
+
+\input{sections/sec1_intro}
+\input{sections/sec2_problem}
+\input{sections/sec3_algorithm}
+\input{sections/sec4_architecture}
+\input{sections/sec5_results}
+\input{sections/sec6_discussion}
+\input{sections/sec7_conclusion}
+
+\section*{Supplementary Material}
+See the supplementary material for the complete device-library parameters, critical-path insertion-loss derivation, joint noise model, offline meta-fitting ablations, transposed-tile scheduling analysis, per-target noisy certification breakdowns, and GPU Roofline calibration details.
+
+\section*{Data Availability Statement}
+The data and simulation code that support the findings of this study will be made available upon publication.
+
+\bibliography{refs}
+
+\end{document}
